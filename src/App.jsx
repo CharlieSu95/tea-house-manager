@@ -1,12 +1,15 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Plus, Trash2, Calendar, Coffee, Settings, FileSpreadsheet, X, PieChart, TrendingUp, DollarSign, ArrowRight, ArrowLeft, Save, Download, Upload, RefreshCw, BarChart2, Activity, AlertTriangle, CheckCircle, List } from 'lucide-react';
-import * as XLSX from 'xlsx';
+// 🔥 核心升级：引入带样式的 Excel 库
+import XLSX from 'xlsx-js-style';
 
 // --- 配置常量 ---
+// 🔥 更新：类别调整 (删除了共享返现，新增了三项)
 const INITIAL_CATEGORIES = [
   { id: 'tea', name: '茶叶', icon: '🍃' },
   { id: 'fruit', name: '水果', icon: '🍎' },
   { id: 'smoke', name: '烟', icon: '🚬' },
+  { id: 'betel', name: '槟榔', icon: '🥜' }, // 新增
   { id: 'water', name: '水费', icon: '💧' },
   { id: 'electric', name: '电费', icon: '⚡' },
   { id: 'drinks', name: '红牛/方便面/可乐', icon: '🥤' },
@@ -16,7 +19,8 @@ const INITIAL_CATEGORIES = [
   { id: 'cleaning', name: '洗手台用品', icon: '🧼' },
   { id: 'dimsum', name: '点心', icon: '🥟' },
   { id: 'parking', name: '停车费', icon: '🅿️' },
-  { id: 'cashback', name: '共享返现', icon: '💰' },
+  { id: 'waiter_bonus', name: '服务员包间提成', icon: '💁' }, // 新增
+  { id: 'cleaner_salary', name: '保洁工资', icon: '🧹' }, // 新增
   { id: 'others', name: '其他开支', icon: '📝' },
 ];
 
@@ -71,6 +75,19 @@ const App = () => {
   const labelClass = fontSize === 'large' ? 'text-base' : 'text-xs';
   const inputClass = `w-full p-2 bg-gray-50 rounded-lg border outline-none focus:border-purple-500 ${fontClass}`;
 
+  // 🔥 工具函数：给 Sheet 所有单元格加上居中样式
+  const setCenterStyle = (ws) => {
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    for (let R = range.s.r; R <= range.e.r; ++R) {
+      for (let C = range.s.c; C <= range.e.c; ++C) {
+        const cell_address = XLSX.utils.encode_cell({ r: R, c: C });
+        if (!ws[cell_address]) continue;
+        if (!ws[cell_address].s) ws[cell_address].s = {};
+        ws[cell_address].s.alignment = { horizontal: "center", vertical: "center" };
+      }
+    }
+  };
+
   // =================================================================================
   // 逻辑区 1: 开支 (Expenses)
   // =================================================================================
@@ -80,7 +97,6 @@ const App = () => {
   const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
   const [isSuccess, setIsSuccess] = useState(false);
 
-  // 筛选当前账期的开支
   const filteredExpenses = useMemo(() => {
     const startTs = currentCycle.start.setHours(0,0,0,0);
     const endTs = currentCycle.end.setHours(23,59,59,999);
@@ -92,7 +108,7 @@ const App = () => {
 
   const totalExpAmount = useMemo(() => filteredExpenses.reduce((sum, item) => sum + item.amount, 0), [filteredExpenses]);
 
-  // 🔥 新增：分类统计 (用于条形图)
+  // 分类统计 (用于条形图)
   const categoryStats = useMemo(() => {
     const stats = {};
     filteredExpenses.forEach(item => {
@@ -101,7 +117,6 @@ const App = () => {
       }
       stats[item.category.id].value += item.amount;
     });
-    // 转数组并排序 (从大到小)
     return Object.values(stats).sort((a, b) => b.value - a.value);
   }, [filteredExpenses]);
 
@@ -128,15 +143,28 @@ const App = () => {
     }
   };
 
+  // 🔥 修复版：导出带样式的开支表格 (已修正日期时区偏移问题)
   const exportExpenseExcel = () => {
     const wb = XLSX.utils.book_new();
     const allDates = [];
+    
+    // 创建日期的副本，避免影响原始对象
     let curr = new Date(currentCycle.start);
     const end = new Date(currentCycle.end);
+    
+    // --- 🔧 核心修复点开始 ---
+    // 之前用 toISOString() 会因为时区导致日期少一天 (11号变10号)
+    // 现在改用“本地时间”拼接，保证所见即所得
     while (curr <= end) {
-      allDates.push(new Date(curr).toISOString().split('T')[0]);
+      const year = curr.getFullYear();
+      const month = String(curr.getMonth() + 1).padStart(2, '0');
+      const day = String(curr.getDate()).padStart(2, '0');
+      allDates.push(`${year}-${month}-${day}`);
+      
       curr.setDate(curr.getDate() + 1);
     }
+    // --- 🔧 核心修复点结束 ---
+
     const headerRow = ['日期', ...INITIAL_CATEGORIES.map(c => c.name), '当日总计'];
     const matrixData = allDates.map(dateStr => {
       const row = [dateStr];
@@ -157,7 +185,10 @@ const App = () => {
       grandTotal += catSum;
     });
     footerRow.push(grandTotal);
+    
     const wsMatrix = XLSX.utils.aoa_to_sheet([headerRow, ...matrixData, footerRow]);
+    // 应用居中
+    setCenterStyle(wsMatrix);
     wsMatrix['!cols'] = [{ wch: 12 }, ...INITIAL_CATEGORIES.map(() => ({ wch: 8 })), { wch: 12 }];
     XLSX.utils.book_append_sheet(wb, wsMatrix, "月度总览表");
 
@@ -169,7 +200,9 @@ const App = () => {
     }));
     listData.push({ '日期': '总计', '分类': '', '金额': totalExpAmount, '备注': '' });
     const wsList = XLSX.utils.json_to_sheet(listData);
-    wsList['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 30 }];
+    // 应用居中
+    setCenterStyle(wsList);
+    wsList['!cols'] = [{ wch: 12 }, { wch: 15 }, { wch: 10 }, { wch: 30 }];
     XLSX.utils.book_append_sheet(wb, wsList, "开支明细表");
 
     XLSX.writeFile(wb, `茶楼开支详情_${currentCycle.filenameTag}.xlsx`);
@@ -252,6 +285,7 @@ const App = () => {
     if(window.confirm('确定删除这条财务记录？')) setFinancials(financials.filter(f => f.id !== id));
   };
 
+  // 🔥 升级：导出带样式的财务表格
   const exportFinancialExcel = () => {
     const wb = XLSX.utils.book_new();
     const data = financialTableData.map(item => ({
@@ -277,7 +311,10 @@ const App = () => {
       '日期': '本期总计', '当日开支明细': '-',
       '营业额': totals.revenue, '手动超时': totals.overtime, '公共物赔偿': totals.compensation, '共享机麻返现': totals.cashback, '当日支出': totals.expense, '当日盈利': totals.profit, '本期累计盈利': totals.profit
     });
+    
     const ws = XLSX.utils.json_to_sheet(data);
+    // 应用居中
+    setCenterStyle(ws);
     ws['!cols'] = [{wch:12}, {wch:30}, {wch:10}, {wch:10}, {wch:10}, {wch:12}, {wch:10}, {wch:10}, {wch:12}];
     XLSX.utils.book_append_sheet(wb, ws, "财务明细表");
     XLSX.writeFile(wb, `茶楼财务日报_${currentCycle.filenameTag}.xlsx`);
@@ -335,7 +372,7 @@ const App = () => {
   // 设置 & 备份
   // =================================================================================
   const handleBackup = () => {
-    const backupData = { expenses, financials, billingDay, version: '6.0' };
+    const backupData = { expenses, financials, billingDay, version: '8.0' };
     const dataStr = JSON.stringify(backupData);
     const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
     const linkElement = document.createElement('a');
@@ -572,7 +609,7 @@ const App = () => {
                )}
              </div>
 
-             {/* 🔥 3. 新增：本期开支分类条形图 (Top Categories) */}
+             {/* 3. 本期开支分类条形图 */}
              <div className="bg-white p-5 rounded-xl shadow mb-8">
                <h3 className="font-bold text-gray-700 mb-4 flex items-center gap-2">
                  <List size={18} className="text-orange-500"/> 本期开支分类排行
