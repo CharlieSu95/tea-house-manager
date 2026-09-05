@@ -1,0 +1,12 @@
+{
+  "id": "/",
+  "name": "茶楼记账",
+  "short_name": "茶楼记账",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f9fafb",
+  "theme_color": "#581c87",
+  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}
